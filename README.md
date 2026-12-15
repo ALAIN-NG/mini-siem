@@ -28,8 +28,10 @@ Un **SIEM** (*Security Information and Event Management*) rassemble les journaux
 | Lecture ligne par ligne, sans charger le fichier en mémoire | ✅ |
 | Fusion chronologique de plusieurs fichiers | ✅ |
 | Robustesse : lignes malformées et octets invalides ignorés sans plantage | ✅ |
-| Règles YAML : seuil sur fenêtre glissante, valeurs distinctes, séquences | 🚧 En cours |
-| Règles fournies : brute force SSH, scan web, connexion réussie après échecs | 🚧 En cours |
+| Règles YAML : seuil sur fenêtre glissante, valeurs distinctes, séquences | ✅ |
+| Validation stricte des règles (messages d'erreur précis, `yaml.safe_load`) | ✅ |
+| Anti-doublons : une seule alerte par rafale | ✅ |
+| Règles fournies : brute force SSH, scan web, connexion réussie après échecs | ✅ |
 | Sortie texte et JSON, export dans un fichier, résumé | ⏳ Prévu |
 | Commande `mini-siem` complète | ⏳ Prévu |
 
@@ -95,6 +97,62 @@ Les requêtes non HTTP envoyées par certains scanners (octets binaires, code 40
 
 ---
 
+## Règles de détection
+
+| ID | Règle | Type | Déclenchement | Gravité | MITRE ATT&CK |
+| --- | --- | --- | --- | --- | --- |
+| R-001 | Brute force SSH | seuil | ≥ 5 échecs SSH depuis la même IP en 60 s | high | [T1110.001](https://attack.mitre.org/techniques/T1110/001/) |
+| R-002 | Scan de contenu web | seuil (distinct) | ≥ 20 chemins **différents** en 404 depuis la même IP en 60 s | medium | [T1595.003](https://attack.mitre.org/techniques/T1595/003/) |
+| R-003 | Connexion SSH réussie après échecs | séquence | ≥ 3 échecs puis une réussite depuis la même IP en 5 min | critical | [T1110](https://attack.mitre.org/techniques/T1110/), [T1078](https://attack.mitre.org/techniques/T1078/) |
+
+### Écrire sa propre règle
+
+Une règle est un fichier YAML du dossier `rules/`. Deux types existent.
+
+**Seuil** — N événements (ou N valeurs distinctes) pour un même groupe dans une fenêtre glissante :
+
+```yaml
+id: R-001
+title: Brute force SSH
+severity: high                 # low | medium | high | critical
+mitre: [T1110.001]
+type: threshold
+match:                         # toutes les conditions doivent être vraies
+  source: ssh
+  action: auth_failure         # une valeur, ou une liste : [v1, v2]
+group_by: src_ip               # un compteur par adresse IP
+threshold: 5
+window: 60s                    # s, m ou h
+# distinct: path               # optionnel : compter les valeurs différentes d'un champ
+```
+
+**Séquence** — un événement A répété au moins `min_count` fois, puis un événement B, pour un même groupe :
+
+```yaml
+id: R-003
+title: Connexion SSH réussie après une série d'échecs
+severity: critical
+type: sequence
+group_by: src_ip
+first:
+  match: { source: ssh, action: auth_failure }
+  min_count: 3
+then:
+  match: { source: ssh, action: auth_success }
+within: 5m
+```
+
+Champs utilisables dans `match`, `group_by` et `distinct` : `source`, `host`, `action`, `src_ip`, `user`, `status`, `method`, `path`, `user_agent`.
+
+Une règle invalide est refusée au chargement avec un message précis, par exemple :
+`rules/r001.yml : champ obligatoire manquant : threshold`.
+
+### Sécurité du chargement
+
+Les règles sont lues avec `yaml.safe_load`, jamais `yaml.load` : ce dernier peut construire des objets Python arbitraires et exécuter du code caché dans un fichier YAML piégé (désérialisation non sûre). Un test vérifie qu'un tel fichier est bien refusé.
+
+---
+
 ## Comment ça marche
 
 ```
@@ -106,7 +164,7 @@ access.log ──▶ parser web ──┘        (heapq.merge)
 1. **Lecture** (`readers.py`) : chaque fichier est lu ligne par ligne par un générateur ; son type est deviné d'après ses 50 premières lignes.
 2. **Analyse** (`parsers/`) : une expression régulière par motif transforme la ligne en `Event`, ou l'ignore.
 3. **Fusion** : `heapq.merge` mélange les flux de plusieurs fichiers dans l'ordre des horodatages, toujours sans tout charger.
-4. **Moteur de règles** *(en cours)* : chaque règle garde un état par adresse IP et émet une alerte quand elle se déclenche.
+4. **Moteur de règles** (`rules.py`, `engine.py`) : chaque règle garde un état par adresse IP (une file `deque` des événements récents) et émet une alerte quand elle se déclenche.
 5. **Sortie** *(prévue)* : texte ou JSON.
 
 ---
@@ -120,10 +178,12 @@ mini-siem/
 │   ├── cli.py               # commande mini-siem
 │   ├── event.py             # événement normalisé
 │   ├── readers.py           # lecture, détection du type, fusion
+│   ├── rules.py             # chargement et validation des règles YAML
+│   ├── engine.py            # moteur : seuil, séquence, anti-doublons
 │   └── parsers/
 │       ├── ssh.py           # auth.log
 │       └── web.py           # Apache/Nginx combined
-├── rules/                   # règles de détection YAML
+├── rules/                   # règles R-001 à R-003
 ├── samples/                 # journaux d'exemple fictifs
 ├── tests/                   # tests pytest
 └── pyproject.toml
@@ -138,7 +198,18 @@ pytest -v                     # tests unitaires
 ruff check . && ruff format . # linter et mise en forme
 ```
 
+Les tests du moteur utilisent les vrais fichiers de `rules/` : ils vérifient à la fois le code et les seuils choisis (fenêtre qui glisse, une alerte par rafale, compteurs séparés par IP, valeurs distinctes, séquence trop lente ignorée).
+
 Les tests n'utilisent que des journaux fictifs, avec les adresses réservées à la documentation par la [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737) (`203.0.113.0/24`, `198.51.100.0/24`).
+
+---
+
+## Limites connues
+
+- **Double ligne pour un utilisateur inexistant** : pour une même tentative, `sshd` écrit `Invalid user X` **et** `Failed password for invalid user X`. R-001 ne compte donc que `auth_failure`, sinon chaque tentative compterait deux fois.
+- **Faux positifs possibles** : un utilisateur légitime qui se trompe 5 fois en une minute déclenche R-001. Les seuils sont modifiables dans les fichiers YAML.
+- **Fichiers supposés chronologiques** : chaque journal doit être trié dans le temps, ce qui est le cas des journaux écrits au fil de l'eau.
+- **Horodatages syslog classiques** : sans année ni fuseau ; l'année en cours et le fuseau local sont supposés.
 
 ---
 
