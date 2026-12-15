@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.coverage
+build/
+dist/
+# Jamais de vrais journaux sur GitHub (données personnelles) — sauf les exemples fictifs
+*.log
+!samples/*.log
