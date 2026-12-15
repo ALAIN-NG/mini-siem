@@ -1,0 +1,13 @@
+id: R-002
+title: Scan de contenu web
+description: Au moins 20 chemins différents en erreur 404 depuis la même IP en 60 secondes.
+severity: medium
+mitre: [T1595.003]          # Active Scanning: Wordlist Scanning
+type: threshold
+match:
+  source: web
+  status: [404]
+group_by: src_ip
+distinct: path
+threshold: 20
+window: 60s

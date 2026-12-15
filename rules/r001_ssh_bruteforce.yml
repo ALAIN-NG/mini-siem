@@ -1,0 +1,15 @@
+id: R-001
+title: Brute force SSH
+description: >
+  Au moins 5 échecs d'authentification SSH depuis la même IP en 60 secondes.
+  Seul auth_failure est compté : sshd écrit aussi une ligne "Invalid user" pour
+  la même tentative, qui la compterait deux fois.
+severity: high
+mitre: [T1110.001]          # Brute Force: Password Guessing
+type: threshold
+match:
+  source: ssh
+  action: auth_failure
+group_by: src_ip
+threshold: 5
+window: 60s

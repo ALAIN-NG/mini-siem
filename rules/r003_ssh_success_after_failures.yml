@@ -1,0 +1,15 @@
+id: R-003
+title: Connexion SSH réussie après une série d'échecs
+description: >
+  Au moins 3 échecs puis une réussite depuis la même IP en 5 minutes :
+  le mot de passe a probablement été trouvé.
+severity: critical
+mitre: [T1110, T1078]       # Brute Force, Valid Accounts
+type: sequence
+group_by: src_ip
+first:
+  match: { source: ssh, action: auth_failure }
+  min_count: 3
+then:
+  match: { source: ssh, action: auth_success }
+within: 5m
