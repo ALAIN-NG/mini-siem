@@ -1,8 +1,11 @@
+from datetime import timedelta, timezone
 from itertools import pairwise
 
 import pytest
 
 from minisiem.readers import Stats, detect_type, merge, open_log
+
+WAT = timezone(timedelta(hours=1))  # fuseau fixé : le test doit donner le même résultat partout
 
 SSH = [
     "Dec 14 10:52:01 alain-dell sshd[1]: Failed password for root from 203.0.113.7 port 1 ssh2\n",
@@ -30,7 +33,7 @@ def test_merge_chronological(tmp_path):
     stats = Stats()
 
     streams = [
-        open_log(str(tmp_path / "auth.log"), year=2026, stats=stats),
+        open_log(str(tmp_path / "auth.log"), year=2026, tz=WAT, stats=stats),
         open_log(str(tmp_path / "access.log"), stats=stats),
     ]
     events = list(merge(streams))
