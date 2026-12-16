@@ -1,8 +1,94 @@
-"""Point d'entrée de la commande mini-siem."""
+"""Commande mini-siem : options, orchestration, codes de sortie."""
+
+import argparse
+import sys
+from pathlib import Path
 
 from minisiem import __version__
+from minisiem.engine import Engine
+from minisiem.output import write_json, write_text
+from minisiem.readers import Stats, merge, open_log
+from minisiem.rules import SEVERITIES, RuleError, load_rules
+
+EXIT_OK, EXIT_ALERTS, EXIT_USAGE, EXIT_INPUT = 0, 1, 2, 3
+
+EXAMPLES = """\
+exemples :
+  mini-siem samples/auth.log samples/access.log
+  mini-siem -o json -f alertes.json /var/log/auth.log
+  journalctl -u ssh -o short-iso | mini-siem --type ssh -
+
+codes de sortie : 0 aucune alerte · 1 alerte(s) · 
+2 erreur d'arguments ou de règle · 3 fichier illisible
+⚠  N'analysez que vos propres journaux ou des journaux de test.
+"""
 
 
-def main() -> int:
-    print(f"mini-siem {__version__}")
-    return 0
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="mini-siem",
+        description="Analyse des journaux SSH et web avec des règles de détection YAML.",
+        epilog=EXAMPLES,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    p.add_argument("files", nargs="+", metavar="fichier", help="journal à analyser (- = stdin)")
+    p.add_argument("-r", "--rules", default="rules", help="dossier des règles (défaut : rules)")
+    p.add_argument("--type", choices=["ssh", "web"], help="forcer le format (défaut : auto)")
+    p.add_argument("--year", type=int, help="année des horodatages syslog sans année")
+    p.add_argument("-o", "--output", choices=["text", "json"], default="text")
+    p.add_argument("-f", "--file", help="écrire le résultat dans ce fichier")
+    p.add_argument(
+        "--min-severity",
+        choices=SEVERITIES,
+        default="low",
+        help="gravité minimale affichée (défaut : low)",
+    )
+    p.add_argument("--version", action="version", version=f"mini-siem {__version__}")
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    # Windows : éviter un plantage si la console ne sait pas afficher « → » ou « é »
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
+
+    args = build_parser().parse_args(argv)  # code 2 automatique si option invalide
+
+    try:
+        rules = load_rules(Path(args.rules))
+    except RuleError as e:
+        print(f"erreur : {e}", file=sys.stderr)
+        return EXIT_USAGE
+
+    stats = Stats()
+    try:
+        streams = [open_log(f, kind=args.type, year=args.year, stats=stats) for f in args.files]
+    except OSError as e:  # fichier absent, illisible, dossier…
+        print(f"erreur : {e.filename} : {e.strerror}", file=sys.stderr)
+        return EXIT_INPUT
+    except ValueError as e:  # format non reconnu
+        print(f"erreur : {e}", file=sys.stderr)
+        return EXIT_INPUT
+
+    print(
+        f"mini-siem {__version__} — {len(rules)} règles — {len(args.files)} fichier(s)",
+        file=sys.stderr,
+    )
+
+    alerts = list(Engine(rules).run(merge(streams)))
+    minimum = SEVERITIES.index(args.min_severity)
+    alerts = [a for a in alerts if SEVERITIES.index(a.severity) >= minimum]
+
+    out = open(args.file, "w", encoding="utf-8") if args.file else sys.stdout
+    try:
+        if args.output == "json":
+            write_json(out, alerts, stats, __version__)
+        else:
+            write_text(out, alerts, stats)
+    finally:
+        if args.file:
+            out.close()
+            print(f"Résultats écrits dans {args.file}", file=sys.stderr)
+
+    return EXIT_ALERTS if alerts else EXIT_OK

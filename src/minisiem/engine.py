@@ -23,6 +23,7 @@ class Alert:
     last_seen: datetime
     count: int
     samples: list[str]
+    unit: str = "événements"
 
 
 class Engine:
@@ -111,4 +112,5 @@ class Engine:
             last_seen=last,
             count=count,
             samples=raws[:MAX_SAMPLES],
+            unit="valeurs distinctes" if rule.distinct else "événements",
         )
