@@ -6,7 +6,7 @@ Mini SIEM en Python : analyse de journaux SSH et web, règles de détection YAML
 ![Licence](https://img.shields.io/badge/licence-MIT-green)
 ![CI](https://github.com/ALAIN-NG/mini-siem/actions/workflows/ci.yml/badge.svg)
 ![Couverture](https://img.shields.io/badge/couverture-97%25-brightgreen)
-![Statut](https://img.shields.io/badge/statut-v1.0%20en%20préparation-orange)
+![Release](https://img.shields.io/github/v/release/ALAIN-NG/mini-siem)
 
 > ⚠️ **Projet pédagogique** — N'analysez que vos propres journaux ou des journaux de test. Les journaux contiennent des adresses IP et des noms d'utilisateur, qui sont des données personnelles : ne les publiez jamais tels quels.
 
@@ -42,13 +42,41 @@ Un **SIEM** (*Security Information and Event Management*) rassemble les journaux
 | Journaux d'exemple réalistes, générés de façon reproductible | ✅ |
 | Surveillance en temps réel (`--follow`) | ⏳ v1.1 |
 
-Version 1.0 prévue le **17 décembre 2026**.
+Version actuelle : **1.0.0**.
 
 ---
 
-## Installation (depuis les sources)
+## Installation
 
 Prérequis : Python 3.11 ou plus récent.
+
+### Comme outil (recommandé)
+
+[pipx](https://pipx.pypa.io/) installe une commande Python dans son propre environnement isolé, sans toucher au Python du système :
+
+```bash
+pipx install git+https://github.com/ALAIN-NG/mini-siem@v1.0.0
+mini-siem --version
+```
+
+Sans pipx, dans un environnement virtuel :
+
+```bash
+python3 -m venv ~/.venvs/mini-siem
+~/.venvs/mini-siem/bin/pip install git+https://github.com/ALAIN-NG/mini-siem@v1.0.0
+~/.venvs/mini-siem/bin/mini-siem --version
+```
+
+Le paquet construit (`.whl`) est aussi disponible dans la [dernière release](https://github.com/ALAIN-NG/mini-siem/releases/latest), avec ses empreintes SHA-256 :
+
+```bash
+sha256sum -c SHA256SUMS.txt --ignore-missing
+pipx install ./mini_siem-1.0.0-py3-none-any.whl
+```
+
+Les trois règles fournies sont installées avec le paquet : `mini-siem` les trouve quel que soit le dossier d'où il est lancé.
+
+### Pour développer
 
 ```bash
 git clone https://github.com/ALAIN-NG/mini-siem.git
@@ -56,7 +84,6 @@ cd mini-siem
 python3 -m venv .venv
 source .venv/bin/activate          # Windows : .venv\Scripts\activate
 pip install -e ".[dev]"
-mini-siem
 ```
 
 ---
@@ -70,7 +97,7 @@ mini-siem [options] fichier [fichier ...]
 | Option | Défaut | Description |
 | --- | --- | --- |
 | `fichier` | *(obligatoire)* | un ou plusieurs journaux ; `-` = entrée standard |
-| `-r`, `--rules` | `rules` | dossier des règles YAML |
+| `-r`, `--rules` | règles fournies | dossier de règles YAML personnalisées |
 | `--type` | auto | forcer le format : `ssh` ou `web` |
 | `--year` | année en cours | année des horodatages syslog sans année |
 | `-o`, `--output` | `text` | `text` ou `json` |
@@ -190,7 +217,7 @@ Les requêtes non HTTP envoyées par certains scanners (octets binaires, code 40
 
 ### Écrire sa propre règle
 
-Une règle est un fichier YAML du dossier `rules/`. Deux types existent.
+Une règle est un fichier YAML. Les règles fournies sont dans `src/minisiem/default_rules/`. Pour utiliser les vôtres, placez-les dans un dossier et passez-le avec `-r mon_dossier/`. Deux types existent.
 
 **Seuil** — N événements (ou N valeurs distinctes) pour un même groupe dans une fenêtre glissante :
 
@@ -285,12 +312,12 @@ mini-siem/
 │   ├── event.py             # événement normalisé
 │   ├── readers.py           # lecture, détection du type, fusion
 │   ├── rules.py             # chargement et validation des règles YAML
+│   ├── default_rules/       # règles R-001 à R-003, installées avec le paquet
 │   ├── engine.py            # moteur : seuil, séquence, anti-doublons
 │   ├── output.py            # sortie texte et JSON, résumé
 │   └── parsers/
 │       ├── ssh.py           # auth.log
 │       └── web.py           # Apache/Nginx combined
-├── rules/                   # règles R-001 à R-003
 ├── samples/                 # journaux d'exemple fictifs (RFC 5737)
 ├── scripts/make_samples.py  # générateur des journaux d'exemple
 ├── tests/                   # tests pytest (unitaires et bout en bout)
@@ -311,7 +338,7 @@ ruff check . && ruff format .                        # linter et mise en forme
 
 La CI GitHub Actions exécute ruff, les tests et la couverture minimale (80 %) sous **Linux avec Python 3.11 et 3.13** et sous **Windows**, puis lance la commande sur les journaux d'exemple.
 
-Les tests du moteur utilisent les vrais fichiers de `rules/` : ils vérifient à la fois le code et les seuils choisis (fenêtre qui glisse, une alerte par rafale, compteurs séparés par IP, valeurs distinctes, séquence trop lente ignorée).
+Les tests du moteur utilisent les vrais fichiers de `default_rules/` : ils vérifient à la fois le code et les seuils choisis (fenêtre qui glisse, une alerte par rafale, compteurs séparés par IP, valeurs distinctes, séquence trop lente ignorée).
 
 Les tests n'utilisent que des journaux fictifs, avec les adresses réservées à la documentation par la [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737) (`203.0.113.0/24`, `198.51.100.0/24`).
 
@@ -322,14 +349,14 @@ Les tests n'utilisent que des journaux fictifs, avec les adresses réservées à
 - **Double ligne pour un utilisateur inexistant** : pour une même tentative, `sshd` écrit `Invalid user X` **et** `Failed password for invalid user X`. R-001 ne compte donc que `auth_failure`, sinon chaque tentative compterait deux fois.
 - **Faux positifs possibles** : un utilisateur légitime qui se trompe 5 fois en une minute déclenche R-001. Les seuils sont modifiables dans les fichiers YAML.
 - **Fichiers supposés chronologiques** : chaque journal doit être trié dans le temps, ce qui est le cas des journaux écrits au fil de l'eau.
-- **Horodatages syslog classiques** : sans année ni fuseau ; l'année en cours et le fuseau local sont supposés.
+- **Horodatages syslog classiques** : sans année ni fuseau horaire. L'année en cours (ou `--year`) et le **fuseau de la machine qui analyse** sont supposés. Analyser sur une machine réglée en UTC les journaux d'un serveur réglé à +01:00 décale les heures d'une heure. Les règles restent justes (chaque règle ne compare que des événements d'un même journal), mais les heures affichées et la fusion avec un journal web peuvent être décalées. Une option `--tz` est prévue en v1.1. Les tests fixent explicitement le fuseau, et la CI les exécute sous UTC pour le vérifier.
 
 ---
 
 ## Feuille de route
 
-- **v1.0** : lecture SSH et web, moteur de règles (seuil, séquence), 3 règles liées à MITRE ATT&CK, sorties texte et JSON, filtre de gravité, journaux d'exemple, CI.
-- **v1.1** : générateur de journaux paramétrable (nombre et types d'attaques), règles supplémentaires.
+- **v1.0** ✅ : lecture SSH et web, moteur de règles (seuil, séquence), 3 règles liées à MITRE ATT&CK, sorties texte et JSON, filtre de gravité, journaux d'exemple, paquet installable, CI.
+- **v1.1** : option `--tz`, générateur de journaux paramétrable (nombre et types d'attaques), règles supplémentaires.
 - **Plus tard** : surveillance en temps réel (`--follow`), export des règles au format Sigma, lecture des résultats de [go-portscan](https://github.com/ALAIN-NG/go-portscan).
 
 ---
