@@ -1,11 +1,10 @@
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
+from minisiem.cli import DEFAULT_RULES as RULES
 from minisiem.engine import Engine
 from minisiem.event import Event
 from minisiem.rules import load_rule
 
-RULES = Path(__file__).parent.parent / "rules"
 T0 = datetime(2026, 12, 14, 10, 0, 0, tzinfo=timezone(timedelta(hours=1)))
 IP = "203.0.113.7"
 

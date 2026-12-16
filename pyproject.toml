@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mini-siem"
-version = "1.0.0.dev0"
+dynamic = ["version"]
 description = "Mini SIEM pédagogique : analyse de logs SSH et web, règles de détection YAML"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -20,6 +20,12 @@ mini-siem = "minisiem.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.dynamic]
+version = { attr = "minisiem.__version__" }
+
+[tool.setuptools.package-data]
+minisiem = ["default_rules/*.yml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

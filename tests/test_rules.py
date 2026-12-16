@@ -1,10 +1,7 @@
-from pathlib import Path
-
 import pytest
 
+from minisiem.cli import DEFAULT_RULES as RULES_DIR
 from minisiem.rules import RuleError, load_rule, load_rules
-
-RULES_DIR = Path(__file__).parent.parent / "rules"
 
 VALID = """\
 id: R-900

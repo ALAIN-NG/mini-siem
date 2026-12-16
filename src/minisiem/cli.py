@@ -12,9 +12,12 @@ from minisiem.rules import SEVERITIES, RuleError, load_rules
 
 EXIT_OK, EXIT_ALERTS, EXIT_USAGE, EXIT_INPUT = 0, 1, 2, 3
 
+# Règles fournies, situées À CÔTÉ DU CODE : trouvées quel que soit le dossier courant
+DEFAULT_RULES = Path(__file__).resolve().parent / "default_rules"
+
 EXAMPLES = """\
 exemples :
-  mini-siem samples/auth.log samples/access.log
+  mini-siem --year 2026 samples/auth.log samples/access.log
   mini-siem -o json -f alertes.json /var/log/auth.log
   journalctl -u ssh -o short-iso | mini-siem --type ssh -
 
@@ -32,7 +35,13 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     p.add_argument("files", nargs="+", metavar="fichier", help="journal à analyser (- = stdin)")
-    p.add_argument("-r", "--rules", default="rules", help="dossier des règles (défaut : rules)")
+    p.add_argument(
+        "-r",
+        "--rules",
+        type=Path,
+        default=DEFAULT_RULES,
+        help="dossier des règles (défaut : règles fournies avec mini-siem)",
+    )
     p.add_argument("--type", choices=["ssh", "web"], help="forcer le format (défaut : auto)")
     p.add_argument("--year", type=int, help="année des horodatages syslog sans année")
     p.add_argument("-o", "--output", choices=["text", "json"], default="text")
@@ -56,7 +65,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)  # code 2 automatique si option invalide
 
     try:
-        rules = load_rules(Path(args.rules))
+        rules = load_rules(args.rules)
     except RuleError as e:
         print(f"erreur : {e}", file=sys.stderr)
         return EXIT_USAGE

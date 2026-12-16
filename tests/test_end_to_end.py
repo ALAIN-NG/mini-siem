@@ -7,12 +7,11 @@ from minisiem.cli import main
 
 ROOT = Path(__file__).resolve().parent.parent
 LOGS = [str(ROOT / "samples" / "auth.log"), str(ROOT / "samples" / "access.log")]
-RULES = ["-r", str(ROOT / "rules")]
 
 
 def run_json(tmp_path, *extra):
     out = tmp_path / "alerts.json"
-    code = main(["--year", "2026", *RULES, "-o", "json", "-f", str(out), *extra, *LOGS])
+    code = main(["--year", "2026", "-o", "json", "-f", str(out), *extra, *LOGS])
     return code, json.loads(out.read_text(encoding="utf-8"))
 
 
