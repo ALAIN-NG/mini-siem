@@ -20,14 +20,84 @@ class RuleError(ValueError):
     """Règle invalide : le message indique le fichier et le champ en cause."""
 
 
+MAX_REGEX_INPUT = 2000  # un texte plus long est tronqué avant la recherche (anti-ReDoS)
+
+# Groupe contenant + ou *, lui-même suivi de +, * ou { : forme typique du ReDoS, ex. (a+)+
+_NESTED_QUANTIFIER = re.compile(r"\((?:[^()\\]|\\.)*[+*](?:[^()\\]|\\.)*\)[+*{]")
+
+
+@dataclass(frozen=True)
+class Equals:
+    """Valeur égale à l'une des valeurs listées (forme de la v1.0)."""
+
+    values: tuple[Any, ...]
+
+    def test(self, value: Any) -> bool:
+        return value in self.values
+
+
+@dataclass(frozen=True)
+class Not:
+    """Valeur différente de toutes les valeurs listées (liste blanche)."""
+
+    values: tuple[Any, ...]
+
+    def test(self, value: Any) -> bool:
+        return value not in self.values
+
+
+@dataclass(frozen=True)
+class Regex:
+    """Le motif est trouvé dans la valeur (convertie en texte et tronquée)."""
+
+    pattern: re.Pattern[str]
+
+    def test(self, value: Any) -> bool:
+        if value is None:
+            return False
+        return self.pattern.search(str(value)[:MAX_REGEX_INPUT]) is not None
+
+
+Condition = Equals | Not | Regex
+
+
 @dataclass(frozen=True)
 class Matcher:
-    """Conditions toutes obligatoires : champ de l'Event → valeurs acceptées."""
+    """Conditions toutes obligatoires : champ de l'Event → condition."""
 
-    conditions: dict[str, tuple[Any, ...]]
+    conditions: dict[str, Condition]
 
     def matches(self, ev: Event) -> bool:
-        return all(getattr(ev, f) in allowed for f, allowed in self.conditions.items())
+        return all(cond.test(getattr(ev, f)) for f, cond in self.conditions.items())
+
+
+def _as_tuple(value: Any) -> tuple[Any, ...]:
+    return tuple(value) if isinstance(value, list) else (value,)
+
+
+def _condition(value: Any, where: str) -> Condition:
+    """Transforme la valeur YAML d'un champ en condition."""
+    if not isinstance(value, dict):
+        return Equals(_as_tuple(value))  # forme v1.0 : valeur ou liste
+    if len(value) != 1:
+        raise RuleError(f"{where} : un seul opérateur par champ (regex ou not)")
+    ((op, arg),) = value.items()
+
+    if op == "not":
+        return Not(_as_tuple(arg))
+    if op == "regex":
+        if not isinstance(arg, str):
+            raise RuleError(f"{where} : regex doit être un texte entre apostrophes")
+        if _NESTED_QUANTIFIER.search(arg):
+            raise RuleError(
+                f"{where} : motif refusé {arg!r} — quantificateur imbriqué, "
+                "risque de ReDoS (ex. (a+)+ : réécrivez sans groupe répété)"
+            )
+        try:
+            return Regex(re.compile(arg))
+        except re.error as e:
+            raise RuleError(f"{where} : expression régulière invalide {arg!r} ({e})") from None
+    raise RuleError(f"{where} : opérateur inconnu {op!r} (attendu : regex ou not)")
 
 
 @dataclass(frozen=True)
@@ -76,11 +146,12 @@ def _field(name: Any, where: str) -> str:
 def _matcher(data: Any, where: str) -> Matcher:
     if not isinstance(data, dict) or not data:
         raise RuleError(f"{where} : bloc de conditions attendu (ex. source: ssh)")
-    conditions = {}
-    for key, value in data.items():
-        _field(key, f"{where}.{key}")
-        conditions[key] = tuple(value) if isinstance(value, list) else (value,)
-    return Matcher(conditions)
+    return Matcher(
+        {
+            _field(key, f"{where}.{key}"): _condition(value, f"{where}.{key}")
+            for key, value in data.items()
+        }
+    )
 
 
 def load_rule(path: Path) -> Rule:
