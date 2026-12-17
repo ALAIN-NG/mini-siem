@@ -1,0 +1,17 @@
+id: R-005
+title: Connexion SSH réussie en root
+description: >
+  Une connexion SSH réussie avec le compte root. Bonne pratique : désactiver la
+  connexion root (PermitRootLogin no) et passer par un compte nominatif + sudo.
+  Les postes d'administration autorisés sont exclus : adaptez la liste à votre réseau.
+severity: high
+mitre: [T1078.003]          # Valid Accounts: Local Accounts
+type: threshold
+match:
+  source: ssh
+  action: auth_success
+  user: root
+  src_ip: { not: [192.0.2.10] }     # postes d'administration autorisés
+group_by: src_ip
+threshold: 1
+window: 10m

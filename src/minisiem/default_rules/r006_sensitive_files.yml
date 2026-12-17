@@ -1,0 +1,15 @@
+id: R-006
+title: Recherche de fichiers sensibles sur le serveur web
+description: >
+  Requête vers un fichier qui ne devrait jamais être public : secrets (.env),
+  dépôt Git, configuration, sauvegardes de base de données. Une seule requête suffit,
+  même en erreur 404 : c'est la tentative qui est significative.
+severity: medium
+mitre: [T1595.003, T1552.001]       # Wordlist Scanning, Credentials In Files
+type: threshold
+match:
+  source: web
+  path: { regex: '(?i)(/\.env|/\.git/|/\.svn/|/\.aws/|/\.ssh/|/wp-config\.php|\.(sql|bak|old|swp)$)' }
+group_by: src_ip
+threshold: 1
+window: 10m

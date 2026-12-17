@@ -23,7 +23,7 @@ def write(tmp_path, text):
 
 def test_provided_rules_load():
     rules = load_rules(RULES_DIR)
-    assert [r.id for r in rules] == ["R-001", "R-002", "R-003"]
+    assert [r.id for r in rules] == [f"R-00{i}" for i in range(1, 9)]
 
 
 # T-08 : erreurs claires, avec le fichier et le champ en cause

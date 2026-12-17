@@ -1,0 +1,17 @@
+id: R-004
+title: Brute force sur un formulaire de connexion web
+description: >
+  Au moins 10 tentatives de connexion refusées (POST en 401 ou 403) sur une page de
+  connexion depuis la même IP en 60 secondes. Limite : certaines applications répondent
+  200 même quand le mot de passe est faux ; elles ne sont pas couvertes par cette règle.
+severity: high
+mitre: [T1110.001]          # Brute Force: Password Guessing
+type: threshold
+match:
+  source: web
+  method: POST
+  path: { regex: '(?i)^/(wp-login\.php|login|signin|admin/login|user/login|api/auth)' }
+  status: [401, 403]
+group_by: src_ip
+threshold: 10
+window: 60s
