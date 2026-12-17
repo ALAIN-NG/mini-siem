@@ -1,8 +1,11 @@
 """Commande mini-siem : options, orchestration, codes de sortie."""
 
 import argparse
+import re
 import sys
+from datetime import UTC, timedelta, timezone, tzinfo
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from minisiem import __version__
 from minisiem.engine import Engine
@@ -26,6 +29,24 @@ codes de sortie : 0 aucune alerte · 1 alerte(s) ·
 ⚠  N'analysez que vos propres journaux ou des journaux de test.
 """
 
+_OFFSET = re.compile(r"^([+-])(\d{2}):?(\d{2})$")
+
+
+def parse_tz(text: str) -> tzinfo:
+    """Fuseau horaire : 'UTC', un décalage (+01:00, -0530) ou un nom IANA (Africa/Douala)."""
+    if text.upper() in ("UTC", "Z"):
+        return UTC
+    m = _OFFSET.match(text)
+    try:
+        if m:
+            sign = 1 if m[1] == "+" else -1
+            return timezone(sign * timedelta(hours=int(m[2]), minutes=int(m[3])))
+        return ZoneInfo(text)
+    except (ValueError, ZoneInfoNotFoundError):
+        raise argparse.ArgumentTypeError(
+            f"fuseau horaire inconnu : {text!r} (ex. UTC, +01:00, Africa/Douala)"
+        ) from None
+
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
@@ -44,6 +65,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--type", choices=["ssh", "web"], help="forcer le format (défaut : auto)")
     p.add_argument("--year", type=int, help="année des horodatages syslog sans année")
+    p.add_argument(
+        "--tz",
+        type=parse_tz,
+        help="fuseau des journaux syslog sans fuseau (défaut : celui de la machine) — "
+        "ex. UTC, +01:00, Africa/Douala",
+    )
     p.add_argument("-o", "--output", choices=["text", "json"], default="text")
     p.add_argument("-f", "--file", help="écrire le résultat dans ce fichier")
     p.add_argument(
@@ -72,7 +99,9 @@ def main(argv: list[str] | None = None) -> int:
 
     stats = Stats()
     try:
-        streams = [open_log(f, kind=args.type, year=args.year, stats=stats) for f in args.files]
+        streams = [
+            open_log(f, kind=args.type, year=args.year, tz=args.tz, stats=stats) for f in args.files
+        ]
     except OSError as e:  # fichier absent, illisible, dossier…
         print(f"erreur : {e.filename} : {e.strerror}", file=sys.stderr)
         return EXIT_INPUT
