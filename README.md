@@ -1,14 +1,31 @@
 # mini-siem
 
-Mini SIEM en Python : analyse de journaux SSH et web, règles de détection YAML liées à MITRE ATT&CK, alertes en texte ou JSON.
+Mini SIEM en Python : analyse de journaux SSH et web, en différé ou **en temps réel**, avec des règles de détection YAML liées à MITRE ATT&CK.
 
 ![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![Licence](https://img.shields.io/badge/licence-MIT-green)
 ![CI](https://github.com/ALAIN-NG/mini-siem/actions/workflows/ci.yml/badge.svg)
-![Couverture](https://img.shields.io/badge/couverture-97%25-brightgreen)
+![Couverture](https://img.shields.io/badge/couverture-93%25-brightgreen)
 ![Release](https://img.shields.io/github/v/release/ALAIN-NG/mini-siem)
 
 > ⚠️ **Projet pédagogique** — N'analysez que vos propres journaux ou des journaux de test. Les journaux contiennent des adresses IP et des noms d'utilisateur, qui sont des données personnelles : ne les publiez jamais tels quels.
+
+---
+
+## Sommaire
+
+- [Qu'est-ce qu'un SIEM ?](#quest-ce-quun-siem-)
+- [Fonctionnalités](#fonctionnalités)
+- [Installation](#installation)
+- [Utilisation](#utilisation)
+- [Détection en temps réel](#détection-en-temps-réel)
+- [Règles de détection](#règles-de-détection)
+- [Écrire ses propres règles](#écrire-ses-propres-règles)
+- [Journaux d'exemple](#journaux-dexemple)
+- [Comment ça marche](#comment-ça-marche)
+- [Tests, qualité et performances](#tests-qualité-et-performances)
+- [Limites connues](#limites-connues)
+- [Feuille de route](#feuille-de-route)
 
 ---
 
@@ -20,29 +37,28 @@ Un **SIEM** (*Security Information and Event Management*) rassemble les journaux
 
 ## Fonctionnalités
 
-| Fonctionnalité | Statut |
-| --- | --- |
-| Lecture des journaux SSH (`auth.log`), formats d'horodatage classique et ISO 8601 | ✅ |
-| Prise en charge de `sshd` et `sshd-session` (OpenSSH 9.8+) | ✅ |
-| Lecture des journaux d'accès Apache/Nginx (format *combined*) | ✅ |
-| Détection automatique du type de fichier | ✅ |
-| Normalisation en événements communs (`Event`) | ✅ |
-| Lecture ligne par ligne, sans charger le fichier en mémoire | ✅ |
-| Fusion chronologique de plusieurs fichiers | ✅ |
-| Robustesse : lignes malformées et octets invalides ignorés sans plantage | ✅ |
-| Règles YAML : seuil sur fenêtre glissante, valeurs distinctes, séquences | ✅ |
-| Validation stricte des règles (messages d'erreur précis, `yaml.safe_load`) | ✅ |
-| Anti-doublons : une seule alerte par rafale | ✅ |
-| Règles fournies : brute force SSH, scan web, connexion réussie après échecs | ✅ |
-| Sortie texte (alertes triées par gravité) et JSON, export dans un fichier | ✅ |
-| Résumé : lignes lues, reconnues, ignorées, alertes par gravité | ✅ |
-| Commande `mini-siem` avec codes de sortie utilisables dans un script | ✅ |
-| Filtre de gravité minimale (`--min-severity`) | ✅ |
-| Nettoyage des lignes affichées (protection contre l'injection de séquences de terminal) | ✅ |
-| Journaux d'exemple réalistes, générés de façon reproductible | ✅ |
-| Surveillance en temps réel (`--follow`) | ⏳ v1.1 |
+**Lecture des journaux**
+- Journaux SSH (`auth.log`), horodatages classiques et ISO 8601, `sshd` et `sshd-session` (OpenSSH 9.8+)
+- Journaux d'accès Apache/Nginx au format *combined*
+- Détection automatique du format, lecture ligne par ligne, fusion chronologique de plusieurs fichiers
+- Fuseau horaire des journaux réglable (`--tz`), avec gestion de l'heure d'été
+- Robustesse : lignes malformées, octets invalides et fins de ligne Windows gérés sans plantage
 
-Version actuelle : **1.0.0**.
+**Détection**
+- 8 règles fournies, couvrant 7 techniques MITRE ATT&CK
+- Règles YAML : seuil sur fenêtre glissante, valeurs distinctes, séquences d'événements
+- Conditions : égalité, liste, **expression régulière**, **exclusion** (liste blanche)
+- Anti-doublons : une seule alerte par rafale
+- **Mode temps réel** (`--follow`) : surveillance continue, rotation des journaux suivie
+
+**Sorties et outils**
+- Texte trié par gravité, JSON, **JSON Lines** ; filtre `--min-severity` ; codes de sortie pour les scripts
+- `--list-rules` (couverture MITRE) et `--check-rules` (validation d'un dossier de règles)
+- Générateur de journaux d'attaque paramétrable, script de rejeu en temps réel, benchmark
+
+**Sécurité de l'outil lui-même**
+- Règles lues avec `yaml.safe_load` ; expressions régulières dangereuses (ReDoS) refusées
+- Lignes de log nettoyées avant affichage (pas d'injection de séquences de terminal)
 
 ---
 
@@ -52,10 +68,10 @@ Prérequis : Python 3.11 ou plus récent.
 
 ### Comme outil (recommandé)
 
-[pipx](https://pipx.pypa.io/) installe une commande Python dans son propre environnement isolé, sans toucher au Python du système :
+[pipx](https://pipx.pypa.io/) installe une commande Python dans son propre environnement isolé :
 
 ```bash
-pipx install git+https://github.com/ALAIN-NG/mini-siem@v1.0.0
+pipx install git+https://github.com/ALAIN-NG/mini-siem@v1.1.0
 mini-siem --version
 ```
 
@@ -63,18 +79,12 @@ Sans pipx, dans un environnement virtuel :
 
 ```bash
 python3 -m venv ~/.venvs/mini-siem
-~/.venvs/mini-siem/bin/pip install git+https://github.com/ALAIN-NG/mini-siem@v1.0.0
-~/.venvs/mini-siem/bin/mini-siem --version
+~/.venvs/mini-siem/bin/pip install git+https://github.com/ALAIN-NG/mini-siem@v1.1.0
 ```
 
-Le paquet construit (`.whl`) est aussi disponible dans la [dernière release](https://github.com/ALAIN-NG/mini-siem/releases/latest), avec ses empreintes SHA-256 :
+Le paquet construit (`.whl`) est aussi disponible dans la [dernière release](https://github.com/ALAIN-NG/mini-siem/releases/latest), avec ses empreintes SHA-256 (`sha256sum -c SHA256SUMS.txt --ignore-missing`).
 
-```bash
-sha256sum -c SHA256SUMS.txt --ignore-missing
-pipx install ./mini_siem-1.0.0-py3-none-any.whl
-```
-
-Les trois règles fournies sont installées avec le paquet : `mini-siem` les trouve quel que soit le dossier d'où il est lancé.
+Les règles fournies sont installées avec le paquet : `mini-siem` les trouve quel que soit le dossier d'où il est lancé. Sous Windows, la base des fuseaux horaires (`tzdata`) est installée automatiquement.
 
 ### Pour développer
 
@@ -100,138 +110,145 @@ mini-siem [options] fichier [fichier ...]
 | `-r`, `--rules` | règles fournies | dossier de règles YAML personnalisées |
 | `--type` | auto | forcer le format : `ssh` ou `web` |
 | `--year` | année en cours | année des horodatages syslog sans année |
-| `-o`, `--output` | `text` | `text` ou `json` |
+| `--tz` | fuseau de la machine | fuseau des journaux syslog : `UTC`, `+01:00`, `Africa/Douala`, `Europe/Paris`… |
+| `-o`, `--output` | `text` | `text`, `json` ou `jsonl` |
 | `-f`, `--file` | — | écrire le résultat dans un fichier |
-| `--min-severity` | `low` | gravité minimale affichée : `low`, `medium`, `high`, `critical` |
-| `--version` | — | afficher la version |
-| `-h` | — | aide et exemples |
+| `--min-severity` | `low` | gravité minimale : `low`, `medium`, `high`, `critical` |
+| `--follow` | — | surveiller les journaux en continu (Ctrl+C pour arrêter) |
+| `--from-start` | — | avec `--follow` : lire d'abord le contenu existant |
+| `--list-rules` | — | afficher les règles et la couverture MITRE, puis quitter |
+| `--check-rules` | — | valider le dossier de règles, puis quitter |
+| `--version`, `-h` | — | version, aide et exemples |
 
 **Codes de sortie** : `0` aucune alerte · `1` au moins une alerte · `2` erreur d'arguments ou de règle · `3` fichier absent, illisible ou de format inconnu.
-
-Le code `1` permet d'utiliser mini-siem dans une tâche automatique :
-
-```bash
-mini-siem /var/log/auth.log || notify-send "mini-siem : alerte SSH"
-```
-
-### Exemples
 
 ```bash
 # Les journaux d'exemple fournis (datés du 14 décembre 2026)
 mini-siem --year 2026 samples/auth.log samples/access.log
 
-# Seulement les alertes graves, en JSON dans un fichier
-mini-siem --min-severity high -o json -f alertes.json /var/log/auth.log
+# Journaux d'un serveur réglé en UTC, seulement les alertes graves, en JSON
+mini-siem --tz UTC --min-severity high -o json -f alertes.json auth.log
 
-# Ubuntu récent (journald, sans auth.log) : lire directement la sortie de journalctl
+# Ubuntu récent (journald, sans auth.log) : lire la sortie de journalctl
 journalctl -u ssh -o short-iso | mini-siem --type ssh -
+
+# Dans une tâche automatique
+mini-siem /var/log/auth.log || notify-send "mini-siem : alerte SSH"
 ```
 
 ### Exemple de sortie
 
 ```
 $ mini-siem --year 2026 samples/auth.log samples/access.log
-mini-siem 1.0.0 — 3 règles — 2 fichier(s)
+mini-siem 1.1.0 — 8 règles — 2 fichier(s)
 [CRITICAL] R-003 Connexion SSH réussie après une série d'échecs
-           src_ip=203.0.113.50  2026-12-14 14:20:00 → 14:21:46  (5 événements)  MITRE T1110, T1078
-           ex. : Dec 14 14:20:00 srv-web01 sshd[46765]: Failed password for deploy from 203.0.113.50 …
+           src_ip=203.0.113.50  2026-12-14 14:20:00 → 14:22:05  (5 événements)  MITRE T1110, T1078
+           ex. : Dec 14 14:20:00 srv-web01 sshd[59564]: Failed password for deploy from 203.0.113.50 …
 
-[HIGH]     R-001 Brute force SSH
-           src_ip=203.0.113.7  2026-12-14 10:52:00 → 10:52:10  (5 événements)  MITRE T1110.001
-           ex. : Dec 14 10:52:00 srv-web01 sshd[37962]: Failed password for root from 203.0.113.7 …
+[HIGH]     R-005 Connexion SSH réussie en root
+           src_ip=203.0.113.99  2026-12-14 03:12:44 → 03:12:44  (1 événements)  MITRE T1078.003
+           ex. : Dec 14 03:12:44 srv-web01 sshd[57157]: Accepted password for root from 203.0.113.99 …
 
-[MEDIUM]   R-002 Scan de contenu web
-           src_ip=198.51.100.23  2026-12-14 11:15:00 → 11:15:14  (20 valeurs distinctes)  MITRE T1595.003
-           ex. : 198.51.100.23 - - [14/Dec/2026:11:15:00 +0100] "GET /admin HTTP/1.1" 404 …
+[HIGH]     R-008 Brute force distribué sur un compte SSH
+           user=admin  2026-12-14 15:30:01 → 15:36:01  (5 valeurs distinctes)  MITRE T1110.001
+           ex. : Dec 14 15:30:01 srv-web01 sshd[22703]: Failed password for invalid user admin from 203.0.113.200 …
 
-Lignes : 518 lues, 470 reconnues, 48 ignorées — Alertes : 3 (1 critical, 1 high, 1 medium)
+[MEDIUM]   R-006 Recherche de fichiers sensibles sur le serveur web
+           src_ip=198.51.100.150  2026-12-14 16:40:05 → 16:40:05  (1 événements)  MITRE T1595.003, T1552.001
+           ex. : 198.51.100.150 - - [14/Dec/2026:16:40:05 +0100] "GET /.git/config HTTP/1.1" 404 …
+…
+Lignes : 559 lues, 511 reconnues, 48 ignorées — Alertes : 10 (1 critical, 6 high, 3 medium)
 ```
 
-Les alertes sont triées par gravité : le plus urgent apparaît en premier. Le brute force contient 8 tentatives, mais ne produit qu'**une** alerte (anti-doublons).
-
-### Sortie JSON (`-o json`)
-
-```json
-{
-  "tool": "mini-siem",
-  "version": "1.0.0",
-  "summary": {
-    "lines_read": 518, "lines_parsed": 470, "lines_skipped": 48, "alerts": 3,
-    "by_severity": { "critical": 1, "high": 1, "medium": 1 }
-  },
-  "alerts": [
-    {
-      "rule_id": "R-003",
-      "title": "Connexion SSH réussie après une série d'échecs",
-      "severity": "critical",
-      "mitre": ["T1110", "T1078"],
-      "group": { "src_ip": "203.0.113.50" },
-      "first_seen": "2026-12-14T14:20:00+01:00",
-      "last_seen": "2026-12-14T14:21:46+01:00",
-      "count": 5,
-      "unit": "événements",
-      "samples": ["Dec 14 14:20:00 srv-web01 sshd[46765]: Failed password for deploy …"]
-    }
-  ]
-}
-```
-
-Les messages de progression sont écrits sur la sortie d'erreur (stderr) : la sortie JSON reste valide même redirigée vers un fichier.
+Les alertes sont triées par gravité. Les messages de progression vont sur la sortie d'erreur (stderr) : les sorties JSON restent valides même redirigées vers un fichier.
 
 ---
 
-## Formats pris en charge
+## Détection en temps réel
 
-### SSH (`auth.log`)
+Avec `--follow`, mini-siem ne s'arrête plus à la fin des fichiers : il attend les nouvelles lignes et affiche chaque alerte **dès qu'elle survient**.
 
-```
-Dec 14 10:52:01 alain-dell sshd[2381]: Failed password for root from 203.0.113.7 port 51234 ssh2
-2026-12-14T10:53:12.415233+01:00 alain-dell sshd-session[2402]: Accepted password for alain from 203.0.113.7 port 51250 ssh2
-```
-
-| Message | Action normalisée |
-| --- | --- |
-| `Failed password\|publickey for [invalid user] <user> from <ip>` | `auth_failure` |
-| `Invalid user <user> from <ip>` | `invalid_user` |
-| `Accepted <méthode> for <user> from <ip>` | `auth_success` |
-
-Le format classique n'a ni année ni fuseau horaire : mini-siem utilise l'année en cours et le fuseau de la machine.
-
-### Web (Apache/Nginx, *combined*)
-
-```
-198.51.100.23 - - [14/Dec/2026:10:55:02 +0100] "GET /wp-login.php HTTP/1.1" 404 162 "-" "Mozilla/5.0 zgrab/0.x"
+```bash
+mini-siem --follow /var/log/auth.log /var/log/nginx/access.log
+mini-siem --follow -o jsonl /var/log/auth.log >> alertes.jsonl
 ```
 
-Les requêtes non HTTP envoyées par certains scanners (octets binaires, code 400) sont conservées, sans méthode ni chemin : elles trahissent justement un scan.
+- **Départ en fin de fichier**, comme `tail -f` ; `--from-start` lit d'abord l'historique.
+- **Rotation suivie** : quand `logrotate` remplace `auth.log` par un nouveau fichier, mini-siem s'en aperçoit (changement d'inode) et le rouvre. Un fichier vidé est relu depuis le début.
+- **Lignes incomplètes** : une ligne en cours d'écriture est mise de côté jusqu'à son `\n`.
+- **Ctrl+C** affiche le résumé de la session et renvoie le code habituel (0 ou 1).
+
+**JSON Lines (`-o jsonl`)** écrit une alerte par ligne, immédiatement : c'est le format attendu par les outils de collecte (Filebeat, Fluent Bit, `jq`). Avec `--follow`, `-o json` est refusé, car un document JSON unique ne peut pas être écrit tant que la surveillance n'est pas terminée.
+
+### Démonstration
+
+Le script `scripts/replay.py` rejoue un journal en respectant son rythme, accéléré :
+
+```bash
+# Terminal 1 : la surveillance
+rm -f /tmp/live.log && touch /tmp/live.log
+mini-siem --follow --type ssh --year 2026 /tmp/live.log
+
+# Terminal 2 : une journée d'attaques rejouée en quelques secondes (×600)
+python scripts/replay.py samples/auth.log /tmp/live.log --speed 600 --year 2026
+```
+
+Les alertes apparaissent dans le terminal 1 au moment où chaque attaque « se produit ». `--type ssh` est nécessaire car le fichier est vide au démarrage.
 
 ---
 
 ## Règles de détection
 
-| ID | Règle | Type | Déclenchement | Gravité | MITRE ATT&CK |
-| --- | --- | --- | --- | --- | --- |
-| R-001 | Brute force SSH | seuil | ≥ 5 échecs SSH depuis la même IP en 60 s | high | [T1110.001](https://attack.mitre.org/techniques/T1110/001/) |
-| R-002 | Scan de contenu web | seuil (distinct) | ≥ 20 chemins **différents** en 404 depuis la même IP en 60 s | medium | [T1595.003](https://attack.mitre.org/techniques/T1595/003/) |
-| R-003 | Connexion SSH réussie après échecs | séquence | ≥ 3 échecs puis une réussite depuis la même IP en 5 min | critical | [T1110](https://attack.mitre.org/techniques/T1110/), [T1078](https://attack.mitre.org/techniques/T1078/) |
+```
+$ mini-siem --list-rules
+ID     GRAVITÉ   TYPE       TITRE                                         MITRE
+R-001  high      threshold  Brute force SSH                               T1110.001
+R-002  medium    threshold  Scan de contenu web                           T1595.003
+R-003  critical  sequence   Connexion SSH réussie après une série d'éch…  T1110, T1078
+R-004  high      threshold  Brute force sur un formulaire de connexion …  T1110.001
+R-005  high      threshold  Connexion SSH réussie en root                 T1078.003
+R-006  medium    threshold  Recherche de fichiers sensibles sur le serv…  T1595.003, T1552.001
+R-007  high      threshold  Password spraying SSH                         T1110.003
+R-008  high      threshold  Brute force distribué sur un compte SSH       T1110.001
 
-### Écrire sa propre règle
+8 règles — 7 techniques MITRE ATT&CK : T1078, T1078.003, T1110, T1110.001, T1110.003, T1552.001, T1595.003
+```
 
-Une règle est un fichier YAML. Les règles fournies sont dans `src/minisiem/default_rules/`. Pour utiliser les vôtres, placez-les dans un dossier et passez-le avec `-r mon_dossier/`. Deux types existent.
+| ID | Déclenchement |
+| --- | --- |
+| R-001 | ≥ 5 échecs SSH depuis la même IP en 60 s |
+| R-002 | ≥ 20 chemins **différents** en 404 depuis la même IP en 60 s |
+| R-003 | ≥ 3 échecs puis une réussite depuis la même IP en 5 min |
+| R-004 | ≥ 10 `POST` refusés (401/403) sur une page de connexion, même IP, 60 s |
+| R-005 | 1 connexion `root` réussie, hors postes d'administration (liste blanche) |
+| R-006 | 1 requête vers `/.env`, `/.git/`, `wp-config.php`, sauvegardes `.sql`/`.bak` |
+| R-007 | ≥ 5 **comptes différents** essayés depuis la même IP en 5 min |
+| R-008 | ≥ 5 **IP différentes** en échec sur le même compte en 10 min |
+
+R-001, R-007 et R-008 regardent les mêmes échecs SSH sous trois angles : une IP qui insiste sur un compte, une IP qui balaie les comptes (*password spraying*), un botnet qui attaque un compte depuis de nombreuses IP. Un attaquant qui contourne l'une est rattrapé par une autre. Une même attaque peut donc déclencher plusieurs règles : c'est voulu.
+
+---
+
+## Écrire ses propres règles
+
+Les règles fournies sont dans `src/minisiem/default_rules/`. Pour utiliser les vôtres, placez-les dans un dossier et passez-le avec `-r mon_dossier/`. Validez-les avec `mini-siem --check-rules -r mon_dossier/` (code 0 si tout est valide, 2 sinon) : idéal dans la CI d'un dépôt de règles.
 
 **Seuil** — N événements (ou N valeurs distinctes) pour un même groupe dans une fenêtre glissante :
 
 ```yaml
-id: R-001
-title: Brute force SSH
+id: R-004
+title: Brute force sur un formulaire de connexion web
 severity: high                 # low | medium | high | critical
 mitre: [T1110.001]
 type: threshold
 match:                         # toutes les conditions doivent être vraies
-  source: ssh
-  action: auth_failure         # une valeur, ou une liste : [v1, v2]
+  source: web
+  method: POST                                   # égalité
+  status: [401, 403]                             # l'une des valeurs
+  path: { regex: '(?i)^/(wp-login\.php|login)' } # expression régulière
+  src_ip: { not: [192.0.2.10] }                  # exclusion (liste blanche)
 group_by: src_ip               # un compteur par adresse IP
-threshold: 5
+threshold: 10
 window: 60s                    # s, m ou h
 # distinct: path               # optionnel : compter les valeurs différentes d'un champ
 ```
@@ -252,34 +269,44 @@ then:
 within: 5m
 ```
 
-Champs utilisables dans `match`, `group_by` et `distinct` : `source`, `host`, `action`, `src_ip`, `user`, `status`, `method`, `path`, `user_agent`.
+Champs utilisables : `source`, `host`, `action`, `src_ip`, `user`, `status`, `method`, `path`, `user_agent`.
 
-Une règle invalide est refusée au chargement avec un message précis, par exemple :
-`rules/r001.yml : champ obligatoire manquant : threshold`.
+### Expressions régulières : prudence
 
-### Sécurité du chargement
+Le moteur d'expressions régulières de Python procède par retour arrière : un motif comme `(a+)+$` peut bloquer l'analyse pendant des minutes sur un texte choisi par l'attaquant (**ReDoS**). Dans un SIEM, ce texte vient justement de l'attaquant (chemin d'une requête, nom d'utilisateur). mini-siem applique deux protections :
 
-Les règles sont lues avec `yaml.safe_load`, jamais `yaml.load` : ce dernier peut construire des objets Python arbitraires et exécuter du code caché dans un fichier YAML piégé (désérialisation non sûre). Un test vérifie qu'un tel fichier est bien refusé.
+- les motifs contenant un **quantificateur imbriqué** (un groupe répété qui contient lui-même `+` ou `*`) sont **refusés au chargement** ;
+- le texte testé est **tronqué à 2 000 caractères**.
+
+Écrivez des motifs simples et ancrés (`^/\.env`), et utilisez `(?i)` pour ignorer la casse.
 
 ---
 
 ## Journaux d'exemple
 
-Le dossier `samples/` contient une journée fictive (14 décembre 2026) d'un serveur web, générée par `scripts/make_samples.py`. Trois attaques y sont cachées dans du trafic normal :
+Le dossier `samples/` contient une journée fictive (14 décembre 2026) d'un serveur web, générée par `scripts/make_samples.py`. Huit attaques y sont cachées dans du trafic normal :
 
-| Heure | Attaque | Source | Règle attendue |
+| Heure | Attaque | Source | Règles attendues |
 | --- | --- | --- | --- |
-| 10:52 | 8 tentatives de mot de passe en 20 s | 203.0.113.7 | R-001 |
-| 11:15 | 30 chemins sensibles testés en 25 s (`/.env`, `/wp-login.php`…) | 198.51.100.23 | R-002 |
+| 03:12 | Connexion root nocturne | 203.0.113.99 | R-005 |
+| 10:52 | 8 essais en 20 s sur 7 comptes | 203.0.113.7 | R-001, R-007 |
+| 11:15 | 30 chemins sensibles testés en 25 s | 198.51.100.23 | R-002, R-006 |
+| 12:05 | 15 connexions refusées sur `/wp-login.php` | 198.51.100.77 | R-004 |
+| 13:00 | 6 comptes, un essai chacun | 203.0.113.80 | R-007 |
 | 14:20 | 4 échecs lents puis connexion réussie | 203.0.113.50 | R-003 |
+| 15:30 | 6 IP sur le compte `admin` | 203.0.113.200-205 | R-008 |
+| 16:40 | Une seule requête vers `/.git/config` | 198.51.100.150 | R-006 |
 
-Deux **pièges** vérifient l'absence de faux positifs : un administrateur qui se trompe une fois de mot de passe, et un client qui recharge 12 fois une page cassée (12 erreurs 404, mais toujours le même chemin).
-
-Le générateur utilise une graine fixe : il produit exactement les mêmes fichiers à chaque exécution.
+Des **pièges** vérifient l'absence de faux positifs : un administrateur qui se trompe une fois de mot de passe, une connexion `root` depuis le poste d'administration (liste blanche de R-005), un lien cassé rechargé 12 fois.
 
 ```bash
-python scripts/make_samples.py
+python scripts/make_samples.py                                 # les 8 attaques → samples/
+python scripts/make_samples.py --attacks spray,root -o /tmp/demo
+python scripts/make_samples.py --attacks "" -o /tmp/calme      # aucune attaque : 0 alerte attendue
+python scripts/make_samples.py --noise 50 --seed 42 -o /tmp/gros
 ```
+
+Options : `--attacks` (liste séparée par des virgules), `--date`, `--seed` (mêmes fichiers à chaque exécution), `--noise` (multiplicateur du trafic normal), `-o` (dossier de sortie).
 
 Toutes les adresses viennent des plages réservées à la documentation ([RFC 5737](https://www.rfc-editor.org/rfc/rfc5737)) : aucun journal réel n'est publié.
 
@@ -289,75 +316,76 @@ Toutes les adresses viennent des plages réservées à la documentation ([RFC 57
 
 ```
 auth.log   ──▶ parser SSH ──┐
-                            ├──▶ fusion chronologique ──▶ règles ──▶ alertes
-access.log ──▶ parser web ──┘        (heapq.merge)
+                            ├──▶ fusion chronologique ──▶ moteur (8 règles) ──▶ alertes
+access.log ──▶ parser web ──┘     (ou arrivée en direct avec --follow)
 ```
 
 1. **Lecture** (`readers.py`) : chaque fichier est lu ligne par ligne par un générateur ; son type est deviné d'après ses 50 premières lignes.
-2. **Analyse** (`parsers/`) : une expression régulière par motif transforme la ligne en `Event`, ou l'ignore.
-3. **Fusion** : `heapq.merge` mélange les flux de plusieurs fichiers dans l'ordre des horodatages, toujours sans tout charger.
-4. **Moteur de règles** (`rules.py`, `engine.py`) : chaque règle garde un état par adresse IP (une file `deque` des événements récents) et émet une alerte quand elle se déclenche.
-5. **Sortie** (`output.py`) : alertes triées par gravité, lignes d'origine nettoyées des caractères de contrôle, texte ou JSON.
-
----
-
-## Structure du projet
+2. **Analyse** (`parsers/`) : une expression régulière par motif transforme la ligne en `Event` normalisé, ou l'ignore.
+3. **Fusion** : `heapq.merge` mélange les flux de plusieurs fichiers dans l'ordre des horodatages, sans tout charger. En mode `--follow` (`follow.py`), les événements sont traités dans leur ordre d'arrivée.
+4. **Moteur** (`rules.py`, `engine.py`) : chaque règle garde un état par groupe (une file `deque` des événements récents) et émet une alerte quand elle se déclenche.
+5. **Sortie** (`output.py`) : texte, JSON ou JSON Lines, lignes d'origine nettoyées.
 
 ```
 mini-siem/
 ├── src/minisiem/
-│   ├── __init__.py          # version
-│   ├── __main__.py          # python -m minisiem
-│   ├── cli.py               # commande mini-siem : options, codes de sortie
+│   ├── cli.py               # commande : options, codes de sortie
 │   ├── event.py             # événement normalisé
 │   ├── readers.py           # lecture, détection du type, fusion
-│   ├── rules.py             # chargement et validation des règles YAML
-│   ├── default_rules/       # règles R-001 à R-003, installées avec le paquet
+│   ├── follow.py            # mode temps réel : Tail, rotation, boucle de surveillance
+│   ├── parsers/             # ssh.py, web.py
+│   ├── rules.py             # chargement, validation, conditions (égalité, regex, not)
 │   ├── engine.py            # moteur : seuil, séquence, anti-doublons
-│   ├── output.py            # sortie texte et JSON, résumé
-│   └── parsers/
-│       ├── ssh.py           # auth.log
-│       └── web.py           # Apache/Nginx combined
+│   ├── output.py            # texte, JSON, JSON Lines, tableau des règles
+│   └── default_rules/       # R-001 à R-008, installées avec le paquet
 ├── samples/                 # journaux d'exemple fictifs (RFC 5737)
-├── scripts/make_samples.py  # générateur des journaux d'exemple
-├── tests/                   # tests pytest (unitaires et bout en bout)
-├── .github/workflows/ci.yml # intégration continue
+├── scripts/
+│   ├── make_samples.py      # générateur de journaux d'attaque
+│   ├── replay.py            # rejeu en temps réel (démonstration de --follow)
+│   └── benchmark.py         # mesure des performances
+├── tests/                   # 83 tests pytest
+├── CHANGELOG.md
 └── pyproject.toml
 ```
 
 ---
 
-## Tests et qualité
+## Tests, qualité et performances
 
 ```bash
-pytest -v --cov=minisiem --cov-report=term-missing   # 31 tests, couverture
-ruff check . && ruff format .                        # linter et mise en forme
+pytest -v --cov=minisiem --cov-report=term-missing
+TZ=UTC pytest -q                 # comme la CI : les tests ne dépendent pas du fuseau local
+ruff check . && ruff format .
+python scripts/benchmark.py
 ```
 
-**31 tests, 97 % de couverture.** Ils couvrent les deux parsers (formats, lignes malformées, octets invalides), la lecture et la fusion des fichiers, la validation des règles (dont le refus d'un YAML piégé), le moteur, la sortie (dont la protection contre l'injection de séquences de terminal), les codes de sortie, et un **test de bout en bout** sur les journaux d'exemple : exactement 3 alertes, aucun faux positif.
+**83 tests, 93 % de couverture.** Ils couvrent les parsers, la lecture et la fusion, la validation des règles (YAML piégé, ReDoS), chacune des 8 règles (un cas qui déclenche, des cas proches qui ne doivent pas déclencher), le fuseau horaire et l'heure d'été, le mode temps réel (lignes partielles, rotation, remise à zéro), le générateur, et un **test de bout en bout** : exactement les 10 alertes attendues sur les journaux d'exemple, et **zéro alerte** sur une journée sans attaque.
 
-La CI GitHub Actions exécute ruff, les tests et la couverture minimale (80 %) sous **Linux avec Python 3.11 et 3.13** et sous **Windows**, puis lance la commande sur les journaux d'exemple.
+La CI GitHub Actions exécute ruff, les tests et la couverture minimale (80 %) sous **Linux (Python 3.11 et 3.13)** et **Windows**, puis lance la commande sur les journaux d'exemple.
 
-Les tests du moteur utilisent les vrais fichiers de `default_rules/` : ils vérifient à la fois le code et les seuils choisis (fenêtre qui glisse, une alerte par rafale, compteurs séparés par IP, valeurs distinctes, séquence trop lente ignorée).
-
-Les tests n'utilisent que des journaux fictifs, avec les adresses réservées à la documentation par la [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737) (`203.0.113.0/24`, `198.51.100.0/24`).
+**Performances** : environ **43 000 lignes par seconde** (100 000 lignes en 2,3 s avec les 8 règles), mesuré par `scripts/benchmark.py`.
 
 ---
 
 ## Limites connues
 
-- **Double ligne pour un utilisateur inexistant** : pour une même tentative, `sshd` écrit `Invalid user X` **et** `Failed password for invalid user X`. R-001 ne compte donc que `auth_failure`, sinon chaque tentative compterait deux fois.
-- **Faux positifs possibles** : un utilisateur légitime qui se trompe 5 fois en une minute déclenche R-001. Les seuils sont modifiables dans les fichiers YAML.
-- **Fichiers supposés chronologiques** : chaque journal doit être trié dans le temps, ce qui est le cas des journaux écrits au fil de l'eau.
-- **Horodatages syslog classiques** : sans année ni fuseau horaire. L'année en cours (ou `--year`) et le **fuseau de la machine qui analyse** sont supposés. Analyser sur une machine réglée en UTC les journaux d'un serveur réglé à +01:00 décale les heures d'une heure. Les règles restent justes (chaque règle ne compare que des événements d'un même journal), mais les heures affichées et la fusion avec un journal web peuvent être décalées. Une option `--tz` est prévue en v1.1. Les tests fixent explicitement le fuseau, et la CI les exécute sous UTC pour le vérifier.
+- **Fuseau horaire** : un journal syslog classique n'a ni année ni fuseau. Sans `--year` ni `--tz`, l'année en cours et le fuseau de la machine qui analyse sont supposés.
+- **Double ligne pour un utilisateur inexistant** : pour une même tentative, `sshd` écrit `Invalid user X` **et** `Failed password for invalid user X`. Les règles ne comptent donc que `auth_failure`.
+- **Faux positifs possibles** : un utilisateur légitime qui se trompe 5 fois en une minute déclenche R-001. Les seuils et les listes blanches se règlent dans les fichiers YAML.
+- **R-004 et les applications qui répondent 200** : certaines applications répondent 200 même quand le mot de passe est faux ; leur brute force n'est pas détecté par R-004.
+- **Expressions régulières** : seuls les 2 000 premiers caractères d'un champ sont examinés ; la détection des motifs ReDoS est une heuristique, qui n'attrape pas toutes les formes dangereuses.
+- **Mode temps réel** : pas de fusion chronologique entre fichiers (ordre d'arrivée) ; la détection de rotation repose sur l'inode et n'est testée que sous Linux (Windows interdit de renommer un fichier ouvert).
+- **Fichiers supposés chronologiques** en mode classique, ce qui est le cas des journaux écrits au fil de l'eau.
 
 ---
 
 ## Feuille de route
 
-- **v1.0** ✅ : lecture SSH et web, moteur de règles (seuil, séquence), 3 règles liées à MITRE ATT&CK, sorties texte et JSON, filtre de gravité, journaux d'exemple, paquet installable, CI.
-- **v1.1** : option `--tz`, générateur de journaux paramétrable (nombre et types d'attaques), règles supplémentaires.
-- **Plus tard** : surveillance en temps réel (`--follow`), export des règles au format Sigma, lecture des résultats de [go-portscan](https://github.com/ALAIN-NG/go-portscan).
+- **v1.0** ✅ : lecture SSH et web, moteur de règles, 3 règles, sorties texte et JSON, paquet installable, CI.
+- **v1.1** ✅ : `--tz`, conditions `regex` et `not`, 5 nouvelles règles, `--follow`, JSON Lines, `--list-rules`, `--check-rules`, générateur paramétrable, rejeu, benchmark.
+- **v1.2** : export des règles au format Sigma (règles de corrélation), lecture des résultats de [go-portscan](https://github.com/ALAIN-NG/go-portscan) comme nouvelle source.
+
+Le détail des versions est dans [CHANGELOG.md](CHANGELOG.md).
 
 ---
 
