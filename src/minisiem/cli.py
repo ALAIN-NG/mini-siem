@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from minisiem import __version__
 from minisiem.engine import Engine
-from minisiem.output import write_json, write_text
+from minisiem.output import write_json, write_rules, write_text
 from minisiem.readers import Stats, merge, open_log
 from minisiem.rules import SEVERITIES, RuleError, load_rules
 
@@ -55,7 +55,7 @@ def build_parser() -> argparse.ArgumentParser:
         epilog=EXAMPLES,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    p.add_argument("files", nargs="+", metavar="fichier", help="journal à analyser (- = stdin)")
+    p.add_argument("files", nargs="*", metavar="fichier", help="journal à analyser (- = stdin)")
     p.add_argument(
         "-r",
         "--rules",
@@ -79,6 +79,16 @@ def build_parser() -> argparse.ArgumentParser:
         default="low",
         help="gravité minimale affichée (défaut : low)",
     )
+    p.add_argument(
+        "--list-rules",
+        action="store_true",
+        help="afficher les règles chargées et la couverture MITRE, puis quitter",
+    )
+    p.add_argument(
+        "--check-rules",
+        action="store_true",
+        help="valider le dossier de règles (code 0 si valide, 2 sinon), puis quitter",
+    )
     p.add_argument("--version", action="version", version=f"mini-siem {__version__}")
     return p
 
@@ -89,13 +99,23 @@ def main(argv: list[str] | None = None) -> int:
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="replace")
 
-    args = build_parser().parse_args(argv)  # code 2 automatique si option invalide
+    parser = build_parser()
+    args = parser.parse_args(argv)  # code 2 automatique si option invalide
+    if not args.files and not (args.list_rules or args.check_rules):
+        parser.error("au moins un fichier de log est requis")
 
     try:
         rules = load_rules(args.rules)
     except RuleError as e:
         print(f"erreur : {e}", file=sys.stderr)
         return EXIT_USAGE
+
+    if args.check_rules:
+        print(f"{len(rules)} règles valides dans {args.rules}")
+        return EXIT_OK
+    if args.list_rules:
+        write_rules(sys.stdout, rules)
+        return EXIT_OK
 
     stats = Stats()
     try:

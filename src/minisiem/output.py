@@ -7,7 +7,7 @@ from typing import TextIO
 
 from minisiem.engine import Alert
 from minisiem.readers import Stats
-from minisiem.rules import SEVERITIES
+from minisiem.rules import SEVERITIES, Rule
 
 # critical en premier : rang 0
 _RANK = {s: i for i, s in enumerate(reversed(SEVERITIES))}
@@ -76,4 +76,17 @@ def write_text(out: TextIO, alerts: list[Alert], stats: Stats) -> None:
     out.write(
         f"Lignes : {s['lines_read']} lues, {s['lines_parsed']} reconnues, "
         f"{s['lines_skipped']} ignorées — {verdict}\n"
+    )
+
+
+def write_rules(out: TextIO, rules: list[Rule]) -> None:
+    """Tableau des règles chargées et couverture MITRE ATT&CK."""
+    out.write(f"{'ID':<7}{'GRAVITÉ':<10}{'TYPE':<11}{'TITRE':<46}MITRE\n")
+    for r in rules:
+        title = r.title if len(r.title) <= 44 else r.title[:43] + "…"
+        out.write(f"{r.id:<7}{r.severity:<10}{r.type:<11}{title:<46}{', '.join(r.mitre)}\n")
+    techniques = sorted({t for r in rules for t in r.mitre})
+    out.write(
+        f"\n{len(rules)} règles — {len(techniques)} techniques MITRE ATT&CK : "
+        f"{', '.join(techniques)}\n"
     )
