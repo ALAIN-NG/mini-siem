@@ -35,7 +35,8 @@ class Tail:
             if not chunk.endswith(b"\n"):  # ligne en cours d'écriture : on attend la suite
                 self._partial += chunk
                 break
-            lines.append((self._partial + chunk).decode("utf-8", errors="replace"))
+            raw = (self._partial + chunk).rstrip(b"\r\n")  # \n (Linux) ou \r\n (Windows)
+            lines.append(raw.decode("utf-8", errors="replace") + "\n")
             self._partial = b""
         return lines
 
