@@ -3,7 +3,7 @@
 import heapq
 import itertools
 import sys
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import tzinfo
 from functools import partial
@@ -13,6 +13,8 @@ from minisiem.event import Event
 from minisiem.parsers import ssh, web
 
 _PEEK = 50  # nombre de lignes lues pour deviner le type
+
+Parser = Callable[[str], Event | None]
 
 
 @dataclass
@@ -34,6 +36,21 @@ def detect_type(lines: Iterable[str]) -> str | None:
     return None
 
 
+def guess_type(path: str) -> str | None:
+    """Devine le format d'un fichier d'après ses premières lignes (None si vide ou inconnu)."""
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return detect_type(itertools.islice(f, _PEEK))
+
+
+def parser_for(kind: str | None, year: int | None = None, tz: tzinfo | None = None) -> Parser:
+    """Fonction d'analyse correspondant à un type de journal."""
+    if kind == "ssh":
+        return partial(ssh.parse_line, year=year, tz=tz)
+    if kind == "web":
+        return web.parse_line
+    raise ValueError("format de log non reconnu (précisez --type ssh ou web)")
+
+
 def open_log(
     path: str,
     kind: str | None = None,
@@ -50,15 +67,12 @@ def open_log(
     f: TextIO = sys.stdin if path == "-" else open(path, encoding="utf-8", errors="replace")
 
     head = list(itertools.islice(f, _PEEK))  # on lit 50 lignes d'avance…
-    kind = kind or detect_type(head)
-    if kind == "ssh":
-        parse = partial(ssh.parse_line, year=year, tz=tz)
-    elif kind == "web":
-        parse = web.parse_line
-    else:
+    try:
+        parse = parser_for(kind or detect_type(head), year, tz)
+    except ValueError as e:
         if f is not sys.stdin:
             f.close()
-        raise ValueError(f"{path} : format de log non reconnu (précisez --type ssh ou web)")
+        raise ValueError(f"{path} : {e}") from None
 
     def events() -> Iterator[Event]:
         try:
